@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { disconnectAccount, updateProfile } from '@/actions/user';
-import { signIn } from 'next-auth/react';
+
 
 interface ProfileClientProps {
   user: {
@@ -32,6 +32,10 @@ export function ProfileClient({ user, hasGithub, hasLinkedin, isGithubConfigured
       await updateProfile({ name, email });
       setIsEditing(false);
     });
+  };
+
+  const mockSignIn = (provider: string) => {
+    alert(`Mock ${provider} OAuth triggered! Authentication has been removed for a frictionless local experience.`);
   };
 
   const handleDisconnect = (provider: string) => {
@@ -123,7 +127,7 @@ export function ProfileClient({ user, hasGithub, hasLinkedin, isGithubConfigured
                 </Button>
               </div>
             ) : (
-              <Button variant="outline" className="w-full sm:w-auto" onClick={() => signIn('github')} disabled={isPending || !isGithubConfigured}>
+              <Button variant="outline" className="w-full sm:w-auto" onClick={() => mockSignIn('github')} disabled={isPending || !isGithubConfigured}>
                 <LinkIcon className="w-4 h-4 mr-2" /> Connect GitHub
               </Button>
             )}
@@ -153,7 +157,7 @@ export function ProfileClient({ user, hasGithub, hasLinkedin, isGithubConfigured
                 </Button>
               </div>
             ) : (
-              <Button variant="outline" className="w-full sm:w-auto" onClick={() => signIn('linkedin')} disabled={isPending || !isLinkedinConfigured}>
+              <Button variant="outline" className="w-full sm:w-auto" onClick={() => mockSignIn('linkedin')} disabled={isPending || !isLinkedinConfigured}>
                 <LinkIcon className="w-4 h-4 mr-2" /> Connect LinkedIn
               </Button>
             )}

@@ -6,7 +6,6 @@ import { usePathname } from 'next/navigation';
 import { LayoutDashboard, History, User, LogOut, PanelLeftClose, PanelLeftOpen, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { signOut } from 'next-auth/react';
 
 const NAV_ITEMS = [
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -54,18 +53,7 @@ export function Sidebar() {
       </div>
 
       <div className="p-3 border-t border-border/50 flex flex-col gap-2">
-        <Button
-          variant="ghost"
-          className={cn(
-            "w-full flex items-center h-10 text-muted-foreground hover:text-foreground hover:bg-destructive/10",
-            isExpanded ? "justify-start px-3" : "justify-center px-0"
-          )}
-          title={!isExpanded ? "Logout" : undefined}
-          onClick={() => signOut({ callbackUrl: '/login' })}
-        >
-          <LogOut className="h-5 w-5 shrink-0" />
-          {isExpanded && <span className="ml-3 truncate font-medium">Logout</span>}
-        </Button>
+
         <Button
           variant="ghost"
           className="w-full flex items-center justify-center h-10 text-muted-foreground mt-2"

@@ -1,6 +1,5 @@
 import React from 'react';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession, authOptions } from "@/lib/auth";
 import { redirect } from 'next/navigation';
 import { PrismaClient } from '@prisma/client';
 import { ProfileClient } from './ProfileClient';

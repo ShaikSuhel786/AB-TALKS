@@ -1,8 +1,7 @@
 "use server";
 
 import { PrismaClient } from '@prisma/client';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession, authOptions } from "@/lib/auth";
 import { revalidatePath } from 'next/cache';
 
 const prisma = new PrismaClient();

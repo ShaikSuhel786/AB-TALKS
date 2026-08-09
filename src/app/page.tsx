@@ -7,10 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { ArrowRight, Code, Trophy, Briefcase, ShieldCheck, Cpu } from 'lucide-react';
 import { motion, Variants } from 'framer-motion';
-import { useSession } from 'next-auth/react';
 
 export default function LandingPage() {
-  const { data: session } = useSession();
 
   const container: Variants = {
     hidden: { opacity: 0 },
@@ -70,7 +68,7 @@ export default function LandingPage() {
           transition={{ duration: 0.5, delay: 0.3 }}
           className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto"
         >
-          <Link href={session ? "/dashboard" : "/login"} className="w-full sm:w-auto">
+          <Link href="/dashboard" className="w-full sm:w-auto">
             <Button size="lg" className="w-full sm:w-auto text-lg h-14 px-8 rounded-xl font-bold shadow-xl shadow-primary/25 transition-all hover:scale-105">
               Start Your Challenge <ArrowRight className="ml-2 h-5 w-5" />
             </Button>

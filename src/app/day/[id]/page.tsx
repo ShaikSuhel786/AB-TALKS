@@ -1,7 +1,6 @@
 import React from 'react';
 import { redirect } from 'next/navigation';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession, authOptions } from "@/lib/auth";
 import { PrismaClient } from '@prisma/client';
 import { DayChallengeClient } from '@/components/DayChallengeClient';
 import { getCurrentDayNumber, getDayStatus } from '@/lib/challengeEngine';

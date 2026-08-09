@@ -1,7 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { OnboardingClient } from '@/components/OnboardingClient';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { getServerSession, authOptions } from "@/lib/auth";
 import { redirect } from 'next/navigation';
 
 const prisma = new PrismaClient();
