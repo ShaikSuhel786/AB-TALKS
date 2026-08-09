@@ -9,12 +9,12 @@ interface ProgressHeatmapProps {
 }
 
 export function ProgressHeatmap({ totalDays, submittedDays, currentDay, commitCounts }: ProgressHeatmapProps) {
-  // We want to render a grid of squares. For 60 days, 10 columns of 6 rows is nice, or 12x5.
+  // We want to render a grid of squares.
   // 12 columns of 5 rows = 60 days.
 
   return (
-    <div className="flex flex-col gap-1 w-full mt-2">
-      <div className="grid grid-cols-12 gap-1.5 w-full aspect-[12/5]">
+    <div className="flex flex-col gap-2 w-fit">
+      <div className="grid grid-cols-12 gap-1.5 w-fit">
         {Array.from({ length: totalDays }).map((_, i) => {
           const day = i + 1;
           const isSubmitted = submittedDays.has(day);
@@ -34,9 +34,9 @@ export function ProgressHeatmap({ totalDays, submittedDays, currentDay, commitCo
           return (
             <div
               key={day}
-              title={`Day ${day}${commitCounts ? ` - ${commits} commits` : ''}`}
+              title={`Day ${day}${commitCounts && commits > 0 ? ` - ${commits} commits` : ''}`}
               className={cn(
-                "rounded-[2px] w-full h-full aspect-square transition-all",
+                "rounded-sm w-3 h-3 sm:w-4 sm:h-4 transition-all",
                 isSubmitted ? intensityClass 
                 : isMissed ? "bg-red-500/40"
                 : isToday ? "bg-primary border border-primary/50 animate-pulse"

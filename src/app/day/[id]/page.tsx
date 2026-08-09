@@ -4,7 +4,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { PrismaClient } from '@prisma/client';
 import { DayChallengeClient } from '@/components/DayChallengeClient';
-import { getCurrentDay } from '@/lib/challengeEngine';
+import { getCurrentDayNumber, getDayStatus } from '@/lib/challengeEngine';
 
 const prisma = new PrismaClient();
 
@@ -25,8 +25,12 @@ export default async function DayChallengePage({ params }: { params: Promise<{ i
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
     include: { 
+      currentChallenge: {
+        include: { days: true }
+      },
       submissions: {
         include: {
+          challengeDay: true,
           githubEvidence: true,
           linkedinPublication: true
         }
@@ -34,45 +38,40 @@ export default async function DayChallengePage({ params }: { params: Promise<{ i
     }
   });
 
-  if (!user) {
-    redirect('/login');
-  }
-
-  if (!user.currentTrackId) {
+  if (!user || !user.currentChallengeId || !user.currentChallenge) {
     redirect('/dashboard');
   }
 
-  const track = await prisma.track.findUnique({
-    where: { id: user.currentTrackId },
-    include: { tasks: true }
-  });
-
-  if (!track) {
-    return <div className="p-6">Track not found</div>;
+  const challenge = user.currentChallenge;
+  const challengeDay = challenge.days.find(d => d.dayNumber === dayNum);
+  
+  if (!challengeDay) {
+    return <div className="p-6">Day {dayNum} mission not found.</div>;
   }
 
-  const task = track.tasks.find(t => t.day === dayNum);
-  if (!task) {
-    return <div className="p-6">Day {dayNum} task not found.</div>;
-  }
-
-  const existingSubmission = user.submissions.find(s => s.day === dayNum) || null;
-  const currentDay = getCurrentDay(user, new Date());
-  const isLocked = dayNum > currentDay;
+  const existingSubmission = user.submissions.find(s => s.challengeDay.dayNumber === dayNum) || null;
+  const currentDayNumber = getCurrentDayNumber(user);
+  
+  const status = getDayStatus(currentDayNumber, challengeDay, existingSubmission);
+  const isLocked = status === 'LOCKED';
+  const isMissed = status === 'MISSED';
 
   return (
     <DayChallengeClient 
       dayNum={dayNum} 
-      trackName={track.name} 
-      task={{
-        id: task.id,
-        day: task.day,
-        title: task.title,
-        description: task.description,
-        deliverable: task.deliverable,
+      trackName={challenge.name} 
+      challengeDay={{
+        id: challengeDay.id,
+        dayNumber: challengeDay.dayNumber,
+        title: challengeDay.title,
+        shortDescription: challengeDay.shortDescription,
+        estimatedMinutes: challengeDay.estimatedMinutes,
+        missionType: challengeDay.missionType
       }} 
       existingSubmission={existingSubmission}
+      status={status}
       isLocked={isLocked}
+      isMissed={isMissed}
     />
   );
 }

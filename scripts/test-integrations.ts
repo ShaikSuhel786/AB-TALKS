@@ -24,8 +24,8 @@ async function runTests() {
     }
   });
 
-  const task = await prisma.task.findFirst();
-  if (!task) {
+  const challengeDay = await prisma.challengeDay.findFirst();
+  if (!challengeDay) {
     console.log("No tasks found. Ensure DB is seeded.");
     return;
   }

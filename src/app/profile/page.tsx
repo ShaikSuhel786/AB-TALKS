@@ -3,7 +3,6 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { PrismaClient } from '@prisma/client';
-import { Navbar } from '@/components/Navbar';
 import { ProfileClient } from './ProfileClient';
 
 const prisma = new PrismaClient();
@@ -32,7 +31,6 @@ export default async function ProfilePage() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <Navbar />
       <main className="flex-1 py-12 px-4 md:px-8 max-w-4xl mx-auto w-full">
         <div className="mb-8">
           <h1 className="text-3xl font-bold tracking-tight mb-2">Profile Settings</h1>

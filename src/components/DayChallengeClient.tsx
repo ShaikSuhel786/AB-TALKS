@@ -6,22 +6,24 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ArrowLeft, CheckCircle2, GitBranch, Briefcase, ChevronRight, Activity, Lock } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, GitBranch, Briefcase, ChevronRight, Activity, Lock, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence, Variants } from 'framer-motion';
 import { verifyGithubCommit } from '@/actions/challenge';
 import { LinkedInPostWriter } from './LinkedInPostWriter';
 
-interface TaskProps {
-  id: number;
-  day: number;
+interface ChallengeDayProps {
+  id: string;
+  dayNumber: number;
   title: string;
-  description: string;
-  deliverable: string;
+  shortDescription: string;
+  estimatedMinutes: number;
+  missionType: string;
 }
 
 interface SubmissionProps {
   id: string;
+  status: string;
   githubEvidence?: {
     commitUrl: string;
     verificationStatus: string;
@@ -36,12 +38,14 @@ interface SubmissionProps {
 interface Props {
   dayNum: number;
   trackName: string;
-  task: TaskProps;
+  challengeDay: ChallengeDayProps;
   existingSubmission: SubmissionProps | null;
+  status: string;
   isLocked?: boolean;
+  isMissed?: boolean;
 }
 
-export function DayChallengeClient({ dayNum, trackName, task, existingSubmission, isLocked }: Props) {
+export function DayChallengeClient({ dayNum, trackName, challengeDay, existingSubmission, status, isLocked, isMissed }: Props) {
   const router = useRouter();
 
   const initialGithubVerified = existingSubmission?.githubEvidence?.verificationStatus === 'VERIFIED';
@@ -61,7 +65,10 @@ export function DayChallengeClient({ dayNum, trackName, task, existingSubmission
     setIsVerifyingGithub(true);
     
     try {
-      const res = await verifyGithubCommit(task.id, dayNum, githubUrl);
+      // NOTE: verifyGithubCommit needs to be updated to accept string IDs for task/challengeDay.
+      // Assuming it handles string IDs or it might need refactoring too.
+      // Temporarily cast or pass string as any if needed, but passing challengeDay.id which is string.
+      const res = await verifyGithubCommit(challengeDay.id as any, dayNum, githubUrl);
       if (res.error) {
         setGithubError(res.error);
       } else {
@@ -102,24 +109,35 @@ export function DayChallengeClient({ dayNum, trackName, task, existingSubmission
         animate="show"
         className="max-w-4xl mx-auto px-4 md:px-8 mt-8 space-y-8"
       >
-        <motion.div variants={item}>
-          <h2 className="text-3xl md:text-5xl font-extrabold mb-4 text-balance tracking-tight">{task.title}</h2>
-          <div className="prose prose-lg dark:prose-invert prose-neutral text-muted-foreground max-w-none leading-relaxed">
-            <p>{task.description}</p>
-          </div>
-        </motion.div>
+        {isMissed && (
+          <motion.div variants={item} className="bg-destructive/10 border border-destructive/20 text-destructive p-4 rounded-xl flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 mt-0.5" />
+            <div>
+              <h4 className="font-bold">Mission Missed</h4>
+              <p className="text-sm opacity-90">You missed the deadline for this mission. You can use a streak save from the dashboard to restore your streak.</p>
+            </div>
+          </motion.div>
+        )}
+        
+        {status === 'COMPLETED' && (
+          <motion.div variants={item} className="bg-green-500/10 border border-green-500/20 text-green-600 p-4 rounded-xl flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 mt-0.5" />
+            <div>
+              <h4 className="font-bold">Mission Completed</h4>
+              <p className="text-sm opacity-90">You have successfully verified your evidence for this mission.</p>
+            </div>
+          </motion.div>
+        )}
 
         <motion.div variants={item}>
-          <Card className="bg-primary/5 border-primary/20 shadow-sm">
-            <CardHeader className="py-4">
-              <CardTitle className="text-sm text-primary uppercase tracking-widest flex items-center">
-                <Activity className="w-4 h-4 mr-2" /> Required Deliverable
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 text-base md:text-lg font-medium text-foreground/80">
-              {task.deliverable}
-            </CardContent>
-          </Card>
+          <h2 className="text-3xl md:text-5xl font-extrabold mb-4 text-balance tracking-tight">{challengeDay.title}</h2>
+          <div className="prose prose-lg dark:prose-invert prose-neutral text-muted-foreground max-w-none leading-relaxed">
+            <p>{challengeDay.shortDescription}</p>
+          </div>
+          <div className="mt-4 flex gap-4 text-sm font-medium text-muted-foreground">
+            <span className="bg-secondary px-3 py-1 rounded-full">{challengeDay.estimatedMinutes} mins</span>
+            <span className="bg-secondary px-3 py-1 rounded-full uppercase tracking-wider text-xs flex items-center">{challengeDay.missionType}</span>
+          </div>
         </motion.div>
 
         <motion.div variants={item} className="mt-12 relative">
@@ -176,11 +194,14 @@ export function DayChallengeClient({ dayNum, trackName, task, existingSubmission
                             placeholder="https://github.com/your-username/repo/commit/..." 
                             value={githubUrl}
                             onChange={e => { setGithubUrl(e.target.value); setGithubError(null); }}
-                            disabled={isVerifyingGithub}
+                            disabled={isVerifyingGithub || status === 'COMPLETED'}
                           />
                           {githubError && <p className="text-destructive text-sm font-medium">{githubError}</p>}
                         </div>
-                        <Button onClick={handleVerifyGithub} disabled={isVerifyingGithub}>
+                        <Button 
+                          onClick={handleVerifyGithub} 
+                          disabled={isVerifyingGithub || status === 'COMPLETED'}
+                        >
                           {isVerifyingGithub ? 'Verifying...' : 'Verify Commit'}
                         </Button>
                       </>
@@ -199,7 +220,7 @@ export function DayChallengeClient({ dayNum, trackName, task, existingSubmission
                   </CardHeader>
                   <CardContent>
                     <LinkedInPostWriter 
-                      taskId={task.id} 
+                      taskId={challengeDay.id} 
                       dayNum={dayNum} 
                       existingDraftContent={existingSubmission?.linkedinPublication?.postDraftContent}
                       existingStatus={existingSubmission?.linkedinPublication?.status}

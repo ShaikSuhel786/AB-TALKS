@@ -35,13 +35,7 @@ export function Navbar() {
             <Menu className="h-5 w-5" />
           </Button>
           <nav className="hidden md:flex items-center gap-4">
-            <Link href="/dashboard" className="text-sm font-medium transition-colors hover:text-primary">
-              Dashboard
-            </Link>
-            <Link href="/onboarding" className="text-sm font-medium transition-colors hover:text-primary">
-              Start Challenge
-            </Link>
-            <AuthButtons />
+            {/* The main navigation items are now in the Sidebar component */}
           </nav>
         </div>
       </div>
@@ -49,26 +43,4 @@ export function Navbar() {
   );
 }
 
-import { useSession, signOut } from "next-auth/react";
-
-function AuthButtons() {
-  const { data: session } = useSession();
-  
-  if (session) {
-    return (
-      <div className="flex items-center gap-2">
-        <Link href="/profile">
-          <Button variant="outline" size="sm">Profile</Button>
-        </Link>
-        <Button variant="secondary" size="sm" onClick={() => signOut()}>
-          Logout
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <Link href="/login">
-      <Button variant="secondary" size="sm">Login</Button>
-    </Link>
-  );
-}
+// Removed AuthButtons as they are now in the Sidebar

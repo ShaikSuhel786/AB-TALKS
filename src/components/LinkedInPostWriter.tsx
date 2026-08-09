@@ -10,7 +10,7 @@ import { Send, FileEdit, CheckCircle } from 'lucide-react';
 import { saveLinkedinDraft, publishLinkedinDraft } from '@/actions/challenge';
 
 interface Props {
-  taskId: number;
+  taskId: string;
   dayNum: number;
   existingDraftContent?: string;
   existingStatus?: string;

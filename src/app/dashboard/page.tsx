@@ -3,17 +3,22 @@ import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { PrismaClient } from '@prisma/client';
-import { getStreakInfo, getCompletionPercentage, getCurrentDay } from '@/lib/challengeEngine';
-import { syncGithubContributions } from '@/actions/challenge';
+import { 
+  getCurrentDayNumber, 
+  getStreakInfo, 
+  getJourneyProgress, 
+  getNextAction,
+  getDayStatus
+} from '@/lib/challengeEngine';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { Play, BookOpen, Flame, Trophy, AlertCircle, Medal, CheckCircle2 } from 'lucide-react';
+import { Play, CheckCircle2, Lock, History, ChevronRight, Trophy, AlertCircle, GitCommit } from 'lucide-react';
 import Link from 'next/link';
 import { ProgressHeatmap } from '@/components/ProgressHeatmap';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { StreakVisualizer } from '@/components/3d/StreakVisualizer';
-import { useStreakSave } from '@/actions/challenge';
+import { HeroSceneClient, StreakVisualizerClient } from '@/components/3d/ClientWrappers';
+import { Timeline, TimelineItem, TimelineTitle, TimelineDescription } from '@/components/ui/timeline';
+import { syncGithubContributions } from '@/actions/challenge';
 
 const prisma = new PrismaClient();
 
@@ -26,197 +31,265 @@ export default async function DashboardPage() {
 
   const user = await prisma.user.findUnique({
     where: { email: session.user.email },
-    include: { submissions: true }
+    include: { 
+      currentChallenge: {
+        include: {
+          days: {
+            include: { phase: true, skills: true },
+            orderBy: { dayNumber: 'asc' }
+          }
+        }
+      },
+      submissions: {
+        include: { challengeDay: true, githubEvidence: true, linkedinPublication: true }
+      }
+    }
   });
 
-  if (!user) {
-    redirect('/login');
-  }
-
-  if (!user.currentTrackId) {
+  if (!user || !user.currentChallengeId || !user.currentChallenge) {
     return (
       <main className="flex flex-col flex-1 p-6 items-center justify-center text-center h-full min-h-[80vh]">
-        <div className="w-20 h-20 bg-primary/10 rounded-3xl flex items-center justify-center mb-6 mx-auto">
-          <BookOpen className="h-10 w-10 text-primary" />
-        </div>
-        <h2 className="text-3xl font-bold mb-4 tracking-tight">Begin Your Journey</h2>
+        <h2 className="text-3xl font-bold mb-4 tracking-tight">Choose your path</h2>
         <p className="text-muted-foreground mb-8 text-lg max-w-md mx-auto text-balance">
-          You haven&apos;t selected a challenge yet. Choose a path to start your 60-day track record.
+          Your daily missions will be organized around the skills required for your selected path.
         </p>
         <Link href="/onboarding">
           <Button size="lg" className="h-14 px-8 text-lg rounded-xl shadow-lg">
-            Pick Your Track
+            Start Challenge
           </Button>
         </Link>
       </main>
     );
   }
 
-  const track = await prisma.track.findUnique({
-    where: { id: user.currentTrackId },
-    include: { tasks: true }
-  });
-
-  if (!track) return <div>Track not found</div>;
-
-  const streakInfo = getStreakInfo(user, new Date());
-  const completionPercent = getCompletionPercentage(user);
-  const currentDayNum = getCurrentDay(user, new Date());
+  const challenge = user.currentChallenge;
+  const currentDayNum = getCurrentDayNumber(user);
+  const totalDays = challenge.days.length;
   
-  const todayTask = track.tasks.find(t => t.day === currentDayNum) || track.tasks[0];
-  const isTodaySubmitted = user.submissions.some(s => s.day === currentDayNum);
-  const submissionsCount = user.submissions.length;
-  const milestones = [
-    { days: 7, label: "7-Day Warrior", unlocked: submissionsCount >= 7 },
-    { days: 30, label: "Halfway Hero", unlocked: submissionsCount >= 30 },
-    { days: 60, label: "Challenge Master", unlocked: submissionsCount >= 60 },
-  ];
+  // Guard for day 0 (hasn't started properly)
+  const safeDayNum = Math.max(1, currentDayNum);
+  
+  const todayMission = challenge.days.find(d => d.dayNumber === safeDayNum) || challenge.days[0];
+  const todaySubmission = user.submissions.find(s => s.challengeDay.dayNumber === safeDayNum);
 
-  const commitCounts = await syncGithubContributions(user.id, user.startedAt!);
+  const streakInfo = getStreakInfo(safeDayNum, user.submissions, user.streakSavesUsed);
+  const nextAction = getNextAction(safeDayNum, todaySubmission, streakInfo.hasMissedDay);
+  
+  const verifiedCount = user.submissions.filter(s => s.status === 'VERIFIED').length;
+  const progressPercent = getJourneyProgress(totalDays, verifiedCount);
+
+  // Recent Activity
+  const recentSubmissions = [...user.submissions]
+    .sort((a, b) => b.challengeDay.dayNumber - a.challengeDay.dayNumber)
+    .slice(0, 3);
+
+  // Upcoming Days
+  const upcomingDays = challenge.days
+    .filter(d => d.dayNumber > safeDayNum)
+    .slice(0, 3);
+
+  // GitHub Contributions
+  const githubCounts = await syncGithubContributions(user.id, user.startedAt || new Date()) || {};
+  const submittedDays = new Set(user.submissions.filter(s => s.status === 'VERIFIED').map(s => s.challengeDay.dayNumber));
 
   return (
-    <main className="flex-1 p-4 md:p-8 space-y-6 max-w-7xl mx-auto w-full">
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight">Dashboard</h1>
-          <p className="text-muted-foreground">Track: <span className="font-medium text-foreground">{track.name}</span></p>
-        </div>
+    <div className="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full space-y-8 relative">
+      <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none rounded-3xl [mask-image:linear-gradient(to_bottom,white,transparent)]">
+        <HeroSceneClient />
       </div>
 
-      {/* Edge State: First Day */}
-      {streakInfo.isFirstDay && !isTodaySubmitted && (
-        <Alert className="bg-primary/5 border-primary/20">
-          <AlertTitle className="font-bold flex items-center gap-2 text-primary">
-            <Trophy className="w-5 h-5" /> Your journey begins today!
-          </AlertTitle>
-          <AlertDescription className="text-muted-foreground mt-1">
-            Complete your first task to ignite your 60-day streak.
-          </AlertDescription>
-        </Alert>
+      <header className="relative z-10">
+        <h1 className="text-3xl font-bold tracking-tight">ABTalkS</h1>
+        <p className="text-muted-foreground text-lg">{challenge.name}</p>
+        <p className="text-primary font-medium">Day {safeDayNum} of {totalDays}</p>
+      </header>
+
+      {/* Edge State: Streak Save */}
+      {nextAction.type === 'USE_STREAK_SAVE' && (
+        <Card className="border-destructive/50 bg-destructive/10">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-destructive flex items-center gap-2">
+              <AlertCircle className="h-5 w-5" /> Day {nextAction.dayNumber} Missed
+            </CardTitle>
+            <CardDescription className="text-destructive/80">
+              You missed your deadline. Use a streak save to restore your streak.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button variant="destructive" size="sm">Use Streak Save ({user.streakSavesUsed} left)</Button>
+          </CardContent>
+        </Card>
       )}
 
-      {/* Edge State: Missed Day & Streak Save */}
-      {streakInfo.hasMissedDay && !streakInfo.streakSaved && (
-        <Alert variant="destructive" className="bg-destructive/10 border-destructive/20 text-destructive">
-          <AlertCircle className="h-5 w-5" />
-          <AlertTitle className="font-bold text-lg">Day {streakInfo.missedDayNumber} Missed</AlertTitle>
-          <AlertDescription className="mt-2 text-base">
-            You missed a day, but your work isn&apos;t lost. Use your Streak Save to preserve your progress, or continue fresh.
-            <div className="mt-4">
-              <form action={useStreakSave}>
-                <Button size="sm" variant="destructive" className="shadow-sm" type="submit">
-                  Use Streak Save (1 remaining)
-                </Button>
-              </form>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        
+        {/* TODAY'S MISSION */}
+        <Card className="md:col-span-2 border-primary/40 shadow-[0_0_30px_-5px_rgba(var(--primary),0.1)] relative overflow-hidden ring-1 ring-primary/20 transition-all group hover:ring-primary/40 bg-card/90 backdrop-blur-sm">
+          <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
+            <Trophy className="w-32 h-32" />
+          </div>
+          <CardHeader className="relative z-10">
+            <CardDescription className="font-bold tracking-wider uppercase text-xs text-primary">
+              TODAY'S MISSION
+            </CardDescription>
+            <CardTitle className="text-2xl pt-1">{todayMission.title}</CardTitle>
+          </CardHeader>
+          <CardContent className="relative z-10">
+            <p className="text-muted-foreground mb-4">{todayMission.shortDescription}</p>
+            <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground mb-6">
+              <span className="flex items-center gap-1">
+                <div className="w-full bg-secondary h-2 rounded-full overflow-hidden w-24">
+                  <div className="bg-primary h-full w-0"></div>
+                </div>
+                {todayMission.estimatedMinutes} min
+              </span>
             </div>
-          </AlertDescription>
-        </Alert>
-      )}
+            
+            <Link href={`/day/${todayMission.dayNumber}`} className="w-full block">
+              <Button className="w-full h-12 text-lg font-semibold transition-transform hover:scale-[1.02]">
+                {nextAction.type === 'START_TODAY' && <><Play className="mr-2 h-5 w-5" /> Start Mission</>}
+                {nextAction.type === 'CONTINUE_TODAY' && <><Play className="mr-2 h-5 w-5" /> Continue Mission</>}
+                {nextAction.type === 'SUBMIT_EVIDENCE' && 'Submit Evidence'}
+                {nextAction.type === 'VIEW_NEXT_DAY' && 'Review Mission'}
+                {nextAction.type === 'REVIEW_FAILED_SUBMISSION' && 'Fix Submission'}
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-        {/* Streak Visualizer Card (3D) */}
-        <div className="md:col-span-4 lg:col-span-3 h-[300px] md:h-auto min-h-[300px]">
-          <Card className="h-full border-border/50 bg-card overflow-hidden relative group">
-            <CardHeader className="pb-0 absolute top-0 z-10 w-full pointer-events-none">
-              <CardTitle className="text-sm font-medium text-muted-foreground flex items-center justify-between">
-                Current Streak
-                <Flame className={`h-4 w-4 ${streakInfo.current > 0 ? 'text-orange-500' : 'text-muted-foreground'}`} />
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0 h-full w-full relative">
-              <div className="absolute inset-0 z-0">
-                <StreakVisualizer streak={streakInfo.current} />
+        {/* PROGRESS */}
+        <Card className="flex flex-col">
+          <CardHeader>
+            <CardDescription className="font-bold tracking-wider uppercase text-xs">PROGRESS</CardDescription>
+            <CardTitle className="text-3xl">{verifiedCount} / {totalDays}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex-1">
+            <div className="space-y-4">
+              <div>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-muted-foreground">Journey</span>
+                  <span className="font-medium">{progressPercent}%</span>
+                </div>
+                <Progress value={progressPercent} className="h-2" />
               </div>
-              
-              <div className="absolute bottom-6 w-full text-center pointer-events-none z-10 drop-shadow-md">
-                <span className="text-6xl font-black tabular-nums tracking-tighter">
-                  {streakInfo.current}
-                </span>
-                <span className="text-xl text-muted-foreground font-medium ml-1">Days</span>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Today's Task Card */}
-        <div className="md:col-span-8 lg:col-span-6">
-          <Card className="h-full border-primary/20 bg-card shadow-[0_0_20px_rgba(var(--primary),0.05)] flex flex-col">
-            <CardHeader>
-              <div className="flex justify-between items-start mb-2">
-                <CardDescription className="text-primary font-bold tracking-wider uppercase text-xs">
-                  {isTodaySubmitted ? "Task Completed" : `Day ${currentDayNum} of 60`}
-                </CardDescription>
-              </div>
-              <CardTitle className="text-2xl">{todayTask.title}</CardTitle>
-            </CardHeader>
-            <CardContent className="flex-1">
-              <p className="text-muted-foreground text-lg leading-relaxed line-clamp-3">
-                {todayTask.description}
-              </p>
-            </CardContent>
-            <CardFooter>
-              {isTodaySubmitted ? (
-                <Link href={`/day/${currentDayNum}`} className="w-full">
-                  <Button variant="secondary" className="w-full h-12 font-semibold">
-                    Review Submission
-                  </Button>
-                </Link>
-              ) : (
-                <Link href={`/day/${currentDayNum}`} className="w-full">
-                  <Button className="w-full font-bold h-12 text-lg shadow-md shadow-primary/20 transition-all hover:scale-[1.02]">
-                    Start Task <Play className="ml-2 h-4 w-4" fill="currentColor" />
-                  </Button>
-                </Link>
-              )}
-            </CardFooter>
-          </Card>
-        </div>
-
-        {/* Progress & Leaderboard Mini-Card */}
-        <div className="md:col-span-12 lg:col-span-3 flex flex-col gap-6">
-          <Card className="border-border/50">
-            <CardHeader className="pb-2">
-              <div className="flex justify-between items-center mb-2">
-                <CardTitle className="text-sm font-medium">Completion</CardTitle>
-                <span className="text-sm font-bold text-primary">{completionPercent}%</span>
-              </div>
-              <Progress value={completionPercent} className="h-2" />
-            </CardHeader>
-            <CardContent className="pt-4">
-              <ProgressHeatmap 
-                totalDays={60} 
-                submittedDays={new Set(user.submissions.map(s => s.day))} 
-                currentDay={currentDayNum} 
-                commitCounts={commitCounts || undefined}
-              />
-            </CardContent>
-          </Card>
-          
-          <Card className="border-border/50 flex-1">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium flex items-center gap-2">
-                <Medal className="w-4 h-4 text-yellow-500" /> Milestones
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4 pt-2">
-                {milestones.map((m) => (
-                  <div key={m.days} className="flex items-center justify-between text-sm">
-                    <span className={`font-medium ${m.unlocked ? 'text-foreground' : 'text-muted-foreground/50'}`}>
-                      {m.label}
-                    </span>
-                    {m.unlocked ? (
-                      <CheckCircle2 className="w-5 h-5 text-green-500" />
-                    ) : (
-                      <span className="text-xs font-bold text-muted-foreground/30">{m.days}D</span>
-                    )}
+              <div className="pt-4 border-t border-border/50">
+                <div className="flex items-center gap-2 text-orange-500">
+                  <div className="w-10 h-10 -ml-2 -my-2 flex-shrink-0">
+                    <StreakVisualizerClient streak={streakInfo.current} />
                   </div>
-                ))}
+                  <span className="text-xl font-bold">{streakInfo.current} day streak</span>
+                </div>
               </div>
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* LEARNING PATH (Simplified for Dashboard) */}
+        <Card className="md:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardDescription className="font-bold tracking-wider uppercase text-xs">LEARNING PATH</CardDescription>
+            <Link href="/history" className="text-xs text-primary hover:underline flex items-center">
+              View full path <ChevronRight className="h-3 w-3" />
+            </Link>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <Timeline>
+              {challenge.days.filter(d => d.dayNumber >= safeDayNum - 1 && d.dayNumber <= safeDayNum + 3).map((day) => {
+                const sub = user.submissions.find(s => s.challengeDay.id === day.id);
+                const status = getDayStatus(safeDayNum, day, sub);
+                
+                return (
+                  <TimelineItem 
+                    key={day.id} 
+                    isActive={status === 'AVAILABLE' || status === 'IN_PROGRESS'}
+                    isCompleted={status === 'COMPLETED'}
+                  >
+                    <TimelineTitle className={status === 'COMPLETED' ? 'text-muted-foreground line-through decoration-muted-foreground/50' : status === 'AVAILABLE' ? 'text-primary' : 'text-muted-foreground'}>
+                      {day.title}
+                    </TimelineTitle>
+                    <TimelineDescription>
+                      {day.phase.name}
+                    </TimelineDescription>
+                  </TimelineItem>
+                );
+              })}
+            </Timeline>
+          </CardContent>
+        </Card>
+
+        {/* PROGRESS HEATMAP */}
+        <Card className="md:col-span-1 overflow-hidden h-fit">
+          <CardHeader className="pb-2">
+            <CardDescription className="font-bold tracking-wider uppercase text-xs flex items-center gap-1">
+              <GitCommit className="w-4 h-4" /> ACTIVITY
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="px-6 pb-6 overflow-x-auto overflow-y-hidden scrollbar-thin">
+            <ProgressHeatmap 
+              totalDays={totalDays} 
+              submittedDays={submittedDays} 
+              currentDay={safeDayNum} 
+              commitCounts={githubCounts} 
+            />
+          </CardContent>
+        </Card>
+
+        {/* RECENT ACTIVITY */}
+        <Card className="md:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardDescription className="font-bold tracking-wider uppercase text-xs">RECENT ACTIVITY</CardDescription>
+            <Link href="/history" className="text-xs text-primary hover:underline flex items-center">
+              View history <History className="h-3 w-3 ml-1" />
+            </Link>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4 pt-2">
+              {recentSubmissions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No recent activity yet. Complete today's mission!</p>
+              ) : (
+                recentSubmissions.map(sub => (
+                  <div key={sub.id} className="flex justify-between items-start text-sm border-b border-border/50 pb-3 last:border-0 last:pb-0">
+                    <div>
+                      <span className="font-medium flex items-center gap-2">
+                        Day {sub.challengeDay.dayNumber} {sub.status === 'VERIFIED' ? '✓ Submitted' : '⚠ Action Needed'}
+                      </span>
+                      <span className="text-muted-foreground text-xs mt-1 block">
+                        GitHub {sub.githubEvidence?.verificationStatus === 'VERIFIED' ? 'verified' : 'pending'} 
+                        {' · '} 
+                        LinkedIn {sub.linkedinPublication?.status === 'PUBLISHED' ? 'published' : 'draft'}
+                      </span>
+                    </div>
+                    <Link href={`/day/${sub.challengeDay.dayNumber}`}>
+                      <Button variant="ghost" size="sm" className="h-8 text-xs">View</Button>
+                    </Link>
+                  </div>
+                ))
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* COMING NEXT */}
+        <Card className="md:col-span-1">
+          <CardHeader className="pb-2">
+            <CardDescription className="font-bold tracking-wider uppercase text-xs">UP NEXT</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4 pt-2">
+              {upcomingDays.map((day, i) => (
+                <div key={day.id} className="text-sm border-b border-border/50 pb-3 last:border-0 last:pb-0">
+                  <span className="font-medium text-foreground block">{i === 0 ? 'Tomorrow' : `Day ${day.dayNumber}`}</span>
+                  <span className="text-muted-foreground text-xs mt-1 block">{day.title}</span>
+                </div>
+              ))}
+              {upcomingDays.length === 0 && (
+                <p className="text-sm text-muted-foreground">You are at the end of the challenge!</p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
       </div>
-    </main>
+    </div>
   );
 }

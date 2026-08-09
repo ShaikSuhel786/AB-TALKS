@@ -10,7 +10,7 @@ import crypto from 'crypto';
 
 const prisma = new PrismaClient();
 
-export async function startChallenge(trackId: string) {
+export async function startChallenge(challengeId: string) {
   const session = await getServerSession(authOptions);
   if (!session?.user) throw new Error("Unauthorized");
   const userId = (session.user as any).id;
@@ -18,7 +18,7 @@ export async function startChallenge(trackId: string) {
   await prisma.user.update({
     where: { id: userId },
     data: {
-      currentTrackId: trackId,
+      currentChallengeId: challengeId,
       startedAt: new Date(),
     }
   });
@@ -41,21 +41,21 @@ export async function useStreakSave() {
   revalidatePath('/dashboard');
 }
 
-async function ensureSubmission(userId: string, taskId: number, day: number) {
+async function ensureSubmission(userId: string, challengeDayId: string) {
   let submission = await prisma.submission.findUnique({
-    where: { userId_day: { userId, day } }
+    where: { userId_challengeDayId: { userId, challengeDayId } }
   });
 
   if (!submission) {
     submission = await prisma.submission.create({
-      data: { userId, taskId, day }
+      data: { userId, challengeDayId }
     });
   }
 
   return submission;
 }
 
-export async function verifyGithubCommit(taskId: number, day: number, githubUrl: string) {
+export async function verifyGithubCommit(challengeDayId: string, day: number, githubUrl: string) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { error: "Unauthorized" };
   const userId = (session.user as any).id;
@@ -91,7 +91,7 @@ export async function verifyGithubCommit(taskId: number, day: number, githubUrl:
       }
     });
 
-    const submission = await ensureSubmission(userId, taskId, day);
+    const submission = await ensureSubmission(userId, challengeDayId);
 
     if (existingEvidence && existingEvidence.submissionId !== submission.id) {
       return { error: "This commit has already been submitted for another challenge." };
@@ -105,6 +105,7 @@ export async function verifyGithubCommit(taskId: number, day: number, githubUrl:
         commitSha: sha,
         commitUrl: githubUrl,
         commitTimestamp: commit.commit.author.date ? new Date(commit.commit.author.date) : null,
+        verificationStatus: 'VERIFIED'
       },
       create: {
         submissionId: submission.id,
@@ -113,23 +114,30 @@ export async function verifyGithubCommit(taskId: number, day: number, githubUrl:
         commitSha: sha,
         commitUrl: githubUrl,
         commitTimestamp: commit.commit.author.date ? new Date(commit.commit.author.date) : null,
+        verificationStatus: 'VERIFIED'
       }
     });
 
+    await prisma.submission.update({
+      where: { id: submission.id },
+      data: { status: 'VERIFIED', submittedAt: new Date() }
+    });
+
     revalidatePath('/dashboard');
-    revalidatePath(`/day/${taskId}`);
+    revalidatePath(`/day/${day}`);
+    revalidatePath('/history');
     return { success: true };
   } catch (error: any) {
     return { error: error.message || "Failed to verify commit" };
   }
 }
 
-export async function saveLinkedinDraft(taskId: number, day: number, content: string) {
+export async function saveLinkedinDraft(challengeDayId: string, day: number, content: string) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { error: "Unauthorized" };
   const userId = (session.user as any).id;
   
-  const submission = await ensureSubmission(userId, taskId, day);
+  const submission = await ensureSubmission(userId, challengeDayId);
 
   await prisma.linkedinPublication.upsert({
     where: { submissionId: submission.id },
@@ -147,13 +155,13 @@ export async function saveLinkedinDraft(taskId: number, day: number, content: st
   return { success: true };
 }
 
-export async function publishLinkedinDraft(taskId: number, day: number) {
+export async function publishLinkedinDraft(challengeDayId: string, day: number) {
   const session = await getServerSession(authOptions);
   if (!session?.user) return { error: "Unauthorized" };
   const userId = (session.user as any).id;
   
   const submission = await prisma.submission.findUnique({
-    where: { userId_day: { userId, day } },
+    where: { userId_challengeDayId: { userId, challengeDayId } },
     include: { linkedinPublication: true }
   });
 
@@ -199,15 +207,13 @@ export async function publishLinkedinDraft(taskId: number, day: number) {
     });
 
     revalidatePath('/dashboard');
-    revalidatePath(`/day/${taskId}`);
+    revalidatePath(`/day/${day}`);
+    revalidatePath('/history');
     return { success: true, url: `https://www.linkedin.com/feed/update/${result.id}` };
 
   } catch (error: any) {
     console.error("LinkedIn publish error:", error);
 
-    // Differentiate between known failure and unknown network timeout
-    // If it's a 401 or a clean error response from LinkedIn, it's a FAILED state
-    // If it's a fetch network timeout (e.g., connection drop), it's UNKNOWN
     const isNetworkError = error.cause && error.cause.code === 'UND_ERR_CONNECT_TIMEOUT';
     const status = isNetworkError ? "UNKNOWN" : "FAILED";
 
@@ -233,7 +239,6 @@ export async function syncGithubContributions(userId: string, startedAt: Date) {
     const provider = await GithubProvider.fromAccount(githubAccount);
     const calendar = await provider.getContributions(startedAt);
     
-    // Now we map actual GitHub calendar directly instead of just mock submissions
     const realCounts: Record<string, number> = {};
     for (const week of calendar.weeks) {
       for (const day of week.contributionDays) {
@@ -243,20 +248,17 @@ export async function syncGithubContributions(userId: string, startedAt: Date) {
       }
     }
 
-    // For dashboard challenge mapping, we still need to associate dates with days.
     const submissions = await prisma.submission.findMany({ 
       where: { userId },
-      include: { githubEvidence: true },
-      orderBy: { day: 'asc' }
+      include: { githubEvidence: true, challengeDay: true },
+      orderBy: { challengeDay: { dayNumber: 'asc' } }
     });
 
     const dayCounts: Record<number, number> = {};
     submissions.forEach(sub => {
-      // If we have verified evidence, mark it as active
       if (sub.githubEvidence && sub.githubEvidence.verificationStatus === 'VERIFIED') {
-        const subDateStr = sub.submittedAt.toISOString().split('T')[0];
-        // If GitHub says there was a contribution, great. Even if 0 (due to caching), we trust our DB verified evidence.
-        dayCounts[sub.day] = realCounts[subDateStr] || 1; 
+        const subDateStr = (sub.submittedAt || new Date()).toISOString().split('T')[0];
+        dayCounts[sub.challengeDay.dayNumber] = realCounts[subDateStr] || 1; 
       }
     });
 
