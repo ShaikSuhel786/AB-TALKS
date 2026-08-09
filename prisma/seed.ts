@@ -68,8 +68,22 @@ async function main() {
       update: {},
       create: {
         day: i,
-        githubUrl: 'https://github.com/arjun/100daysofcode',
-        linkedinUrl: 'https://linkedin.com/in/arjun/post/' + i,
+        githubEvidence: {
+          create: {
+            repositoryOwner: 'arjun',
+            repositoryName: '100daysofcode',
+            commitSha: 'seed-commit-sha-' + i,
+            commitUrl: 'https://github.com/arjun/100daysofcode/commit/seed-commit-sha-' + i,
+            verificationStatus: 'VERIFIED',
+          }
+        },
+        linkedinPublication: {
+          create: {
+            postDraftContent: 'Completed day ' + i + ' of my 100 days of code journey!',
+            postUrl: 'https://linkedin.com/in/arjun/post/' + i,
+            status: 'PUBLISHED',
+          }
+        },
         submittedAt: new Date(Date.now() - (11 - i) * 24 * 60 * 60 * 1000),
         userId: testUser.id,
         taskId: 1000 + i, // Frontend track task ID

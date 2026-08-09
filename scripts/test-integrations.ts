@@ -5,10 +5,7 @@ import { GithubProvider } from '@/lib/providers/github';
 import { LinkedinProvider } from '@/lib/providers/linkedin';
 import crypto from 'crypto';
 
-// Mock NextAuth
-jest.mock('next-auth', () => ({
-  getServerSession: jest.fn()
-}));
+// Mock NextAuth is removed as this is a tsx script, not a Jest test
 
 const prisma = new PrismaClient();
 
